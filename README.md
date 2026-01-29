@@ -1,189 +1,253 @@
+# Ansible AWS EC2 Dynamic Inventory & Instance Lifecycle Management
+
+**Author:** Bareera Mushthak  
+**LinkedIn:** https://www.linkedin.com/in/bareera-mushthak
 
 ---
 
-# Ansible EC2 Instance Management
+## 📌 Project Overview
 
-This repository contains **Ansible playbooks** to create, manage, and stop EC2 instances on AWS. It includes:
+This project demonstrates **end-to-end AWS EC2 lifecycle management using Ansible with Dynamic Inventory**.
 
-* Creating multiple EC2 instances (Ubuntu and Amazon Linux).
-* Adding instances to a dynamic inventory.
-* Shutting down instances based on OS type.
-* Separate playbook to stop instances using a static inventory (`.ini`).
+It automates the creation, management, and shutdown of EC2 instances on AWS while following **DevOps best practices** such as idempotency, secure credential handling, and inventory automation.
 
-This setup is useful for **learning Ansible with AWS**, automating EC2 lifecycle, and understanding dynamic inventory management.
+### What this project demonstrates
 
----
+- Launching multiple EC2 instances (Amazon Linux & Ubuntu)
+- Dynamic inventory management using `add_host`
+- OS-based shutdown using Ansible facts (`os_family`)
+- Secure AWS credential storage using **Ansible Vault**
+- Optional instance shutdown using a **static inventory**
+- Idempotent playbook execution (safe to run multiple times)
 
-## **1. Prerequisites**
-
-* AWS account with access key and secret key.
-* Ansible installed (`ansible-core` or `ansible` with `amazon.aws` collection).
-
-  ```bash
-  ansible-galaxy collection install amazon.aws
-  ```
-* boto3 installed on control node
-
-  ```bash
-  pip install boto3
-  ```
-
-* SSH key pair for passwordless login to EC2 (e.g., `ansible-key.pem`).
-* Python 3 installed on your control machine.
-* IAM permissions for EC2 creation and management.
+This project is ideal for **learning Ansible with AWS**, understanding EC2 lifecycle automation, and showcasing practical DevOps skills.
 
 ---
 
-## **2. Project Directory Structure
+## 1. Prerequisites
+
+Make sure the following are available on your control node:
+
+* AWS account with EC2 permissions
+* Python 3
+* Ansible installed
+* AWS Python SDK (`boto3`)
+* SSH key pair for EC2 access (example: `ansible-key.pem`)
+
+### Install Required Ansible Collection
+
+```bash
+ansible-galaxy collection install amazon.aws
+```
+
+### Install boto3
+
+```bash
+pip install boto3
+```
+
+---
+
+## 2. Project Directory Structure
 
 ```
 mini-project/
 │
-├── ec2_create.yaml       # Main playbook to create EC2 instances & add to inventory
-├── ec2_stop.yaml         # Optional playbook to stop EC2 instances
-├── inventory.ini         # Static inventory for stopped instances
-├── vault.pass            # Vault password file (keep secure)
+├── ec2_create.yaml        # Main playbook (create + dynamic inventory + shutdown)
+├── ec2_stop.yaml          # Optional playbook to stop instances later
+├── inventory.ini          # Static inventory (optional)
+├── vault.pass             # Vault password file (DO NOT COMMIT)
 ├── group_vars/
 │   └── all/
-│       └── pass.yml      # Contains AWS credentials (encrypted with Vault)
+│       └── pass.yml       # AWS credentials (encrypted)
 ├── README.md
 └── .ssh/
-    └── ansible-key.pem   # Private key for SSH access to EC2
+    └── ansible-key.pem    # SSH private key
 ```
+
 ---
-## **3. Setup Vault
- * create a password for vault
-  ```
-  openssl rand -base64 2048 > vault.pass
-  ```
-  * Add AWS credentials using below vault command
-  ```
-  ansible-vault create group_vars/all/pass.yml --vault-password-file vault.pass
-  ```
-  Provide access key and secret key
-  ec2_access_key: <YOUR ACCESS KEY>
-  ec2_secret_key: <YOUR SECRET KEY>
 
-## **4. Main Playbook: `ec2_create.yml`**
+## 3. Setup Ansible Vault (Secure AWS Credentials)
 
-This playbook **creates 3 EC2 instances**, shows their public IPs, adds them to a dynamic inventory, and **shuts down instances based on OS type**.
-
-### **Key Sections**
-
-* **Play 1: Launch EC2 Instances**
-
-  * Loops through a list of instances (Amazon Linux or Ubuntu).
-  * Sets `state: running` to ensure instances exist.
-  * Adds instances to **dynamic inventory** using `add_host`.
-  * Disables SSH host key verification:
-
-    ```yaml
-    ansible_ssh_common_args: '-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null'
-    ```
-
-* **Play 2: Shutdown Instances**
-
-  * Uses dynamic inventory group `launched`.
-  * Shuts down Ubuntu (`Debian`) or Amazon Linux (`RedHat`) instances selectively:
-
-    ```yaml
-    - name: Shutdown Ubuntu instances only
-      ansible.builtin.command: /sbin/shutdown -t now
-      when: ansible_facts['os_family'] == "Debian"
-    ```
-
-### **Example Run**
+### Step 1: Create Vault Password File
 
 ```bash
-ansible-playbook ec2_launch_shutdown.yml -e "ec2_access_key=XXXX ec2_secret_key=YYYY"
+openssl rand -base64 2048 > vault.pass
 ```
 
 ---
 
-## **5. Separate Stop Playbook**
+### Step 2: Create Encrypted Credentials File
 
-If you want to **stop instances later** without recreating them:
+```bash
+ansible-vault create group_vars/all/pass.yml --vault-password-file vault.pass
+```
 
-* **Inventory (`ec2_stop.ini`)**
+Add the following inside the file:
+
+```yaml
+ec2_access_key: <YOUR_AWS_ACCESS_KEY>
+ec2_secret_key: <YOUR_AWS_SECRET_KEY>
+```
+
+Save and exit.
+The file is now **encrypted**.
+
+---
+
+### Step 3: Verify Vault (Optional)
+
+```bash
+ansible-vault view group_vars/all/pass.yml --vault-password-file vault.pass
+```
+
+---
+
+## 4. Main Playbook: `ec2_create.yaml`
+
+This playbook performs **two plays**:
+
+### 🔹 Play 1: Create EC2 Instances
+
+* Launches **3 EC2 instances**
+
+  * 1 Amazon Linux (RedHat family)
+  * 2 Ubuntu (Debian family)
+* Ensures instances are in `running` state
+* Fetches public IPs
+* Adds instances to **dynamic inventory group `launched`**
+* Disables SSH host key verification
+
+Key snippet:
+
+```yaml
+ansible_ssh_common_args: '-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null'
+```
+
+---
+
+### 🔹 Play 2: Shutdown Instances (OS-based)
+
+* Uses dynamic inventory group `launched`
+* Gathers facts
+* Shuts down instances **based on OS family**
+
+Example:
+
+```yaml
+- name: Shutdown Ubuntu instances only
+  command: /sbin/shutdown -t now
+  when: ansible_facts['os_family'] == "Debian"
+```
+
+---
+
+### Run the Main Playbook
+
+```bash
+ansible-playbook ec2_create.yaml --vault-password-file vault.pass
+```
+
+---
+
+## 5. Separate Stop Playbook (Optional)
+
+Use this if instances are already running and you **don’t want to recreate them**.
+
+### Static Inventory (`inventory.ini`)
 
 ```ini
 [launched]
-ec2-18-232-XX-XX.compute-1.amazonaws.com ansible_user=ubuntu ansible_ssh_private_key_file=/home/user/ansible-key.pem
-ec2-3-25-XX-XX.compute-1.amazonaws.com ansible_user=ec2-user ansible_ssh_private_key_file=/home/user/ansible-key.pem
+ec2-51-20-XX-XX.eu-north-1.compute.amazonaws.com ansible_user=ubuntu ansible_ssh_private_key_file=/home/user/.ssh/ansible-key.pem
+ec2-16-16-XX-XX.eu-north-1.compute.amazonaws.com ansible_user=ec2-user ansible_ssh_private_key_file=/home/user/.ssh/ansible-key.pem
 ```
 
-* **Playbook (`ec2_stop.yml`)**
+---
+
+### Stop Playbook (`ec2_stop.yaml`)
 
 ```yaml
 - hosts: launched
   become: true
   tasks:
     - name: Shutdown Ubuntu instances
-      ansible.builtin.command: /sbin/shutdown -t now
+      command: /sbin/shutdown -t now
       when: ansible_facts['os_family'] == "Debian"
 
-    - name: Shutdown RedHat instances
-      ansible.builtin.command: /sbin/shutdown -t now
+    - name: Shutdown Amazon Linux instances
+      command: /sbin/shutdown -t now
       when: ansible_facts['os_family'] == "RedHat"
 ```
 
-### **Run Stop Playbook**
+---
+
+### Run Stop Playbook
 
 ```bash
-ansible-playbook -i ec2_stop.ini ec2_stop.yml
+ansible-playbook -i inventory.ini ec2_stop.yaml
 ```
 
 ---
 
-## **6. Notes & Tips**
+## 6. Execution Flow (Very Important)
 
-1. **Idempotency**
+### First Run
 
-   * EC2 instances will be **recreated if deleted manually**, because `state: running` is enforced.
-   * Playbook ensures desired state: 3 instances always exist.
+* Instances are **created**
+* Added to dynamic inventory
+* Selected OS instances are shut down
 
-2. **Dynamic Inventory**
+### Second Run
 
-   * The main playbook adds instances to the `launched` group dynamically, so you don’t need a separate inventory for new instances.
+* If an instance was stopped or deleted manually:
 
-3. **Host Key Verification**
+  * `state: running` **recreates or restarts it**
+* Playbook always enforces **desired state**
 
-   * To avoid SSH errors, `ansible_ssh_common_args` disables strict host key checking.
-
-4. **OS-specific Shutdown**
-
-   * Uses `ansible_facts['os_family']` to distinguish Ubuntu (`Debian`) and Amazon Linux (`RedHat`) for selective shutdown.
-
-5. **Cleanup**
-
-   * To remove instances completely:
-
-     ```yaml
-     state: absent
-     ```
+➡️ This is **Ansible idempotency in action**
 
 ---
 
-## **7. Optional: Variables File (`vars.yml`)**
+## 7. Notes & Best Practices
+
+1. **Dynamic Inventory**
+
+   * No manual inventory needed for new instances
+
+2. **Host Key Errors**
+
+   * Solved using `ansible_ssh_common_args`
+
+3. **OS Detection**
+
+   * Ubuntu → `Debian`
+   * Amazon Linux → `RedHat`
+
+4. **To Permanently Delete Instances**
+   Change:
 
 ```yaml
-ec2_access_key: "YOUR_ACCESS_KEY"
-ec2_secret_key: "YOUR_SECRET_KEY"
-ssh_key_path: "/home/user/.ssh/ansible-key.pem"
-region: "eu-north-1"
+state: absent
 ```
 
+5. **Security**
+
+   * Never commit `vault.pass`
+   * Rotate AWS keys regularly
+   * Use IAM least privilege
+
 ---
 
-✅ This README makes your project **self-explanatory** and easy to understand for GitHub or personal use.
+## 8. Learning Outcome
+
+This project covers:
+
+* Ansible + AWS EC2 automation
+* Dynamic inventory usage
+* Vault-secured credentials
+* OS-aware task execution
+* Real-world DevOps patterns
 
 ---
 
-If you want, I can also make a **visual flow diagram** showing:
 
-* **Play 1: Launch → Add to inventory → Shutdown**
-* **Play 2: Stop using static inventory**
-
-This will make it even easier to understand at a glance.
-
-Do you want me to make that diagram too?
