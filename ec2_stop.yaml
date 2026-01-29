@@ -1,0 +1,17 @@
+---
+- hosts: all
+  become: true
+
+  tasks:
+    # - name: print all the ansible gathered ansible_facts
+    #   ansible.builtin.debug:
+    #     var: ansible_facts
+
+    - name: Shutdown ubuntu instance only
+      ansible.builtin.command: /sbin/shutdown -t now 
+      when:
+       ansible_facts['os_family'] == "RedHat"
+                                                  
+ # RedHat to stop ec2-user & Debian to stop ubuntu instance
+
+# run by: ansible-playbook -i inventory.ini ec2_stop.yaml --vault-password-file vault.pass 

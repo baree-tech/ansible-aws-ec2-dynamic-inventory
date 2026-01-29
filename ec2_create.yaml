@@ -1,0 +1,92 @@
+---
+
+#====== PLAY 1 ===========================================================================================================================
+
+# create 3 EC2 instances with specified parameters
+- hosts: localhost
+  connection: local
+  tasks:
+#--------------------------------------------------------------------------------------------------------------------------
+    - name: start an instance 
+      amazon.aws.ec2_instance:
+        name: "{{item.name}}"
+        key_name: "ansible-key" # for passwordless authentication
+        # vpc_subnet_id: subnet-5ca1ab1e
+        instance_type: t3.micro
+        security_group: default
+        region : eu-north-1
+        aws_access_key: "{{ ec2_access_key }}"
+        aws_secret_key: "{{ ec2_secret_key }}" #from vault as defined
+        network_interfaces:
+          - assign_public_ip: true
+        image_id: "{{item.image}}"
+        wait: yes
+        state: running 
+      # tags:
+      #   Environment: "{{ item.name }}"
+      loop: 
+        - { image: "ami-0683ee28af6610487", name: "managed-node-1", user: "ec2-user"} # Amazon Linux  AMI
+        - { image: "ami-073130f74f5ffb161", name: "managed-node-2", user: "ubuntu" }  # Ubuntu Server 20.04 LTS
+        - { image: "ami-073130f74f5ffb161", name: "managed-node-3", user: "ubuntu" }  # Ubuntu Server 20.04 LTS
+      register: ec2_instances
+ #-------------------------------------------------------------------------------------------------------------------------- 
+    - name: show public IPs of created instances
+      debug:
+        msg: "{{ instance.public_ip_address }}"
+      loop: "{{ ec2_instances.results | map(attribute='instances') | list | flatten }}"
+      loop_control:
+        loop_var: instance
+      when: instance is defined and instance.public_ip_address is defined
+#----------------------------------------------------------------------------------------------------------------------------
+  # works if instances are created successfully ,without stopping any instance.only works first time. but after stopping instance it will not work
+    # - name: Add instances to dynamic inventory
+    #   add_host:
+    #     hostname: "{{ inst.public_ip_address }}"
+    #     groupname: launched
+    #     ansible_user: "{{ result.item.user }}"
+    #     ansible_ssh_private_key_file: /home/bareera/.ssh/ansible-key.pem
+    #     ansible_ssh_common_args: '-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null'  # for host key verification
+    #   loop: "{{ ec2_instances.results }}"
+    #   loop_control:
+    #     loop_var: result
+    #   vars:
+    #     inst: "{{ result.instances[0] }}"
+
+# works every time instances are created successfully ,and even after stopping instances
+    - name: Add instances to dynamic inventory
+      add_host:
+        hostname: "{{ inst.public_ip_address }}"
+        groupname: launched
+        ansible_user: "{{ result.item.user }}"
+        ansible_ssh_private_key_file: /home/bareera/.ssh/ansible-key.pem
+        ansible_ssh_common_args: '-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null'
+      loop: "{{ ec2_instances.results }}"
+      loop_control:
+        loop_var: result
+      vars:
+        inst: "{{ result.instances[0] }}"
+      # when: result.instances is defined and result.instances | length > 0
+      when:
+          - inst is defined
+          - inst.public_ip_address is defined
+          - inst.state.name == 'running'
+
+ # ======= PLAY 2 ===========================================================================================================================
+
+ # either stop instances here or use ec2_stop.yaml and inventory.ini
+
+- hosts: launched
+  become: true
+
+  tasks:
+    # - name: print all the ansible gathered ansible_facts
+    #   ansible.builtin.debug:
+    #     var: ansible_facts
+
+    - name: Shutdown ubuntu instance only
+      ansible.builtin.command: /sbin/shutdown -t now 
+      when:
+       ansible_facts['os_family'] == "Debian"
+    
+    # use Debian to stop ubuntu instance and RedHat to stop ec2-user instance
+  #=================================================================================================================================

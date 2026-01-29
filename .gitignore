@@ -1,0 +1,11 @@
+# Ansible Vault & secrets
+vault.pass
+group_vars/all/pass.yml
+
+# SSH keys
+*.pem
+*.key
+
+# Ansible cache
+*.retry
+*.log
